@@ -7,18 +7,22 @@
 #include<sys/ioctl.h>
 #include<string.h>
 
-#define CTRL_KEY(k) ((k) & 0x1f)
+/*** config ***/
 
 #define PEBBLE_VERSION "0.0.1"
-
 
 struct editorConfig {
 	int screenrows;
 	int screencols;
+	char mode[5];
 	struct termios orig_termios;
 };
 
+#define DEFAULT_MODE "NORMAL"
+
 struct editorConfig E;
+
+/*** modifying terminal mode ***/
 
 void die(const char *s) {
 	write(STDOUT_FILENO, "\x1b[2J", 4);
@@ -47,14 +51,8 @@ void enableRawMode() {
 	if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == -1) die("tcsetattr");
 }
 
-char editorReadKey() {
-	int nread;
-	char c;
-	while ((nread = read(STDIN_FILENO, &c, 1)) != 1) {
-		if (nread == -1 && errno != EAGAIN) die("read");
-	}
-	return c;
-}
+
+/*** getting terminal size ***/
 
 int getCursorPosition(int *rows, int *cols) {
 	char buf[32];
@@ -89,7 +87,7 @@ int getWindowSize(int *rows, int *cols) {
 	}
 }
 
-/*** append buffer ***/
+/*** append buffer (a custom dynamic string) ***/
 
 struct abuf {
 	char *b;
@@ -99,17 +97,30 @@ struct abuf {
 #define ABUF_INIT {NULL, 0}
 
 void abAppend(struct abuf *ab, char *s, int len) {
-	char *new = realloc(ab->b, ab->len + len); //allocates extra memory to append to the string (realloc can sometimes make the old pointer "ab->b" unsafe to use if it couldn't allocate memory right next to it's address)
+	char *new = realloc(ab->b, ab->len + len);
 
 	if (new == NULL) return;
-	memcpy(&new[ab->len], s, len); //copies len bytes from location s to the address of new[ab->b] (copies the new string to the end of the old string/beginning of it's reallocated space
-	ab->b = new; //changes the old pointer to the new one (reason mentioned in line 98 
+	memcpy(&new[ab->len], s, len);
+	ab->b = new; 
 	ab->len += len;
 }
 
 void abFree(struct abuf *ab) {
 	free(ab->b);
 }
+
+/*** reading/processing keypresses ***/
+
+char editorReadKey() {
+	int nread;
+	char c;
+	while ((nread = read(STDIN_FILENO, &c, 1)) != 1) {
+		if (nread == -1 && errno != EAGAIN) die("read");
+	}
+	return c;
+}
+
+#define CTRL_KEY(k) ((k) & 0x1f)
 
 void editorProcessKeypress() {
 	char c = editorReadKey();
@@ -119,8 +130,12 @@ void editorProcessKeypress() {
 			write(STDOUT_FILENO, "\x1b[H", 3);
 			exit(0);
 			break;
+		case "i":
+			enterInsertMode();
 	}
 }
+
+/*** draw terminal ***/
 
 void editorDrawRows(struct abuf *ab) {
 	int y;
@@ -128,7 +143,13 @@ void editorDrawRows(struct abuf *ab) {
 		if (y == E.screenrows / 3) {
 			char welcome[80];
 			int welcomelen = snprintf(welcome, sizeof(welcome), "Pebble editor -- version %s", PEBBLE_VERSION);
-			if (welcomelen > E.screenrows) welcomelen = E.screenrows;
+			// if (welcomelen > E.screenrows) welcomelen = E.screenrows;
+			int padding = (E.screencols - welcomelen) / 2;
+			if (padding) {
+				abAppend(ab, "~", 1);
+				padding--;
+			} 
+			while (padding--) abAppend(ab, " ", 1);
 
 			abAppend(ab, welcome, welcomelen);
 		} else {
@@ -145,20 +166,24 @@ void editorDrawRows(struct abuf *ab) {
 void editorRefreshScreen() {
 	struct abuf ab = ABUF_INIT;
 	abAppend(&ab, "\x1b[?25l", 6); //temporarily hide cursor
-
+	abAppend(&ab, "\x1b[2J", 4);
 	abAppend(&ab, "\x1b[H", 3);
 
 	editorDrawRows(&ab);
 
 	abAppend(&ab, "\x1b[H", 3);
-	abAppend(&ab, "\x1b[?25l", 6); //retrieve cursor
+	abAppend(&ab, "\x1b[?25h", 6); //retrieve cursor
 
 	write(STDOUT_FILENO, ab.b, ab.len);
 	abFree(&ab);
 }
 
+/*** initialise ***/
+
+
 void initEditor() {
 	if (getWindowSize(&E.screenrows, &E.screencols) == -1) die("getWindowSize");
+	E.mode = DEFAULT_MODE;
 }
 
 int main() {
