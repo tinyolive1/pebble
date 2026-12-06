@@ -14,8 +14,8 @@
 struct editorConfig {
 	int screenrows;
 	int screencols;
-	char mode[5];
 	struct termios orig_termios;
+	char *mode;
 };
 
 #define DEFAULT_MODE "NORMAL"
@@ -79,7 +79,6 @@ int getWindowSize(int *rows, int *cols) {
 	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0) {
 		if (write(STDOUT_FILENO, "\x1b[999C\x1b[999B", 12) != 12) return -1;
 		return getCursorPosition(rows, cols);
-		editorReadKey();
 		return -1;
 	} else {
 		*cols = ws.ws_col;
@@ -120,18 +119,30 @@ char editorReadKey() {
 	return c;
 }
 
+void insert(char *c, struct abuf *ab) {
+	while (1) {
+		if (c == "\x1b") {
+			return;
+		}
+		abAppend(ab, c, 1);
+		write(STDOUT_FILENO, c, 1);
+	}
+}
+
 #define CTRL_KEY(k) ((k) & 0x1f)
 
 void editorProcessKeypress() {
 	char c = editorReadKey();
+	struct abuf document = ABUF_INIT;
 	switch (c) {
 		case CTRL_KEY('q'):
 			write(STDOUT_FILENO, "\x1b[2J", 4);
 			write(STDOUT_FILENO, "\x1b[H", 3);
 			exit(0);
 			break;
-		case "i":
-			enterInsertMode();
+		case 'i':
+			strcpy(E.mode, "insert");
+			insert(&c, &document);
 	}
 }
 
@@ -183,7 +194,7 @@ void editorRefreshScreen() {
 
 void initEditor() {
 	if (getWindowSize(&E.screenrows, &E.screencols) == -1) die("getWindowSize");
-	E.mode = DEFAULT_MODE;
+	strcpy(E.mode, DEFAULT_MODE);
 }
 
 int main() {
