@@ -15,7 +15,7 @@ struct editorConfig {
 	int screenrows;
 	int screencols;
 	struct termios orig_termios;
-	char *mode;
+	char mode[10];
 };
 
 #define DEFAULT_MODE "NORMAL"
@@ -119,13 +119,9 @@ char editorReadKey() {
 	return c;
 }
 
-void insert(char *c, struct abuf *ab) {
-	while (1) {
-		if (c == "\x1b") {
-			return;
-		}
-		abAppend(ab, c, 1);
-		write(STDOUT_FILENO, c, 1);
+void editorMode() {
+	if (strcmp(E.mode, "insert") != 0) {
+		disableRawMode();
 	}
 }
 
@@ -141,8 +137,8 @@ void editorProcessKeypress() {
 			exit(0);
 			break;
 		case 'i':
-			strcpy(E.mode, "insert");
-			insert(&c, &document);
+			strcpy(E.mode[], "insert");
+			printf("%s", E.mode);
 	}
 }
 
